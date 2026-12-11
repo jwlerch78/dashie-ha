@@ -55,10 +55,14 @@
         // user THROUGH the console root — even a one-replace() hop downloads the whole console script set, plan and
         // credits modules included, and that page's rule is that their code is absent, not merely undrawn.
         // A cancelled sign-in keeps going to '../' exactly as before (the stash is left for the console to honor).
+        // 🔴 NARROWED TO THE DELETE PAGE ON PURPOSE (O's ruling, 2026-12-11) — do not widen it. Any OTHER stash (e.g.
+        // checkout's next=…subscribe.html) is left untouched and goes '../', where App._honorPostLoginNext handles it
+        // exactly as it always has. Widening this puts a revenue path's sign-in return on code nobody has tested.
+        const DELETE_PAGE = /^\/(console|hub)\/delete\/$/;
         function afterSignIn() {
             let next = null;
             try { next = sessionStorage.getItem('dashie-post-login-next'); } catch (_) {}
-            if (typeof next === 'string' && next.startsWith('/') && !next.startsWith('//')) {
+            if (typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') && DELETE_PAGE.test(next)) {
                 try { sessionStorage.removeItem('dashie-post-login-next'); } catch (_) {}
                 return next;
             }
