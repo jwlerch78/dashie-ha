@@ -58,18 +58,17 @@ const DeletePage = {
                 <div class="dashie-login-subtitle">Sign in to the console on this Home Assistant first, then open this page again.</div>`);
             return;
         }
+        // Same buttons as the console sign-in card (SignInButtons — D-843, John 12-11: "match our other sign-in pages").
+        // No footer: the console's Privacy/Terms are anchor links to the website, which carries pricing — deliberately
+        // omitted here (D-843, not overruled), and its version line is the CONSOLE's version, which this page is not.
         const apple = typeof ConsoleAppleSignIn !== 'undefined';
+        const desc = `Use your ${BRAND.productName} account`;
         this._card(`
             <div class="dashie-login-title">Delete your ${BRAND.productName} account</div>
             <div class="dashie-login-subtitle">Sign in to the account you want to delete.</div>
             <div class="dashie-login-buttons">
-                <button class="dashie-path-btn primary" onclick="DeletePage.signIn()">
-                    <span class="dashie-path-text"><span class="dashie-path-label">Sign in with Google</span></span>
-                </button>
-                ${apple ? `
-                <button class="dashie-path-btn secondary" id="apple-signin-btn" onclick="DeletePage.signInWithApple()">
-                    <span class="dashie-path-text"><span class="dashie-path-label">Sign in with Apple</span></span>
-                </button>` : ''}
+                ${SignInButtons.google({ onClick: 'DeletePage.signIn()', desc })}
+                ${apple ? SignInButtons.apple({ onClick: 'DeletePage.signInWithApple()', desc }) : ''}
             </div>`);
     },
 
@@ -173,11 +172,15 @@ const DeletePage = {
     async schedule() {
         const result = await AccountDeletion.schedule({ button: document.getElementById('delete-account-btn') });
         if (!result) return;
-        const when = AccountDeletion.formatDate(result.deletion_scheduled_at);
-        AccountDeletion.signOutLocal();
-        this._done(when
-            ? `Your account will be deleted on ${when}. To keep it, sign in here again before then.`
-            : 'Your account is scheduled for deletion. To keep it, sign in here again before the date in your email.');
+        // D-843 F1 (John 12-11: "a cancel option that doesn't sign them out"): scheduling is REVERSIBLE, so stay signed
+        // in and land on the scheduled card, where "Keep account" is one click — what the confirm copy promises.
+        // ⚠️ This deliberately DIFFERS from the console Account page, which still signs out after scheduling
+        // (account.js handleDeleteAccount). Parity is with John (via O); do not "fix" one to match the other unasked.
+        // Delete-now still signs out: no account, no session.
+        if (result.deletion_scheduled_at) return this._showScheduled(result.deletion_scheduled_at);
+        const state = await AccountDeletion.readState();
+        if (state?.deletionScheduledAt) return this._showScheduled(state.deletionScheduledAt);
+        this._done('Your account is scheduled for deletion. To keep it, sign in here again before the date in your email.');
     },
 
     async deleteNow(pending) {
@@ -193,7 +196,9 @@ const DeletePage = {
         if (btn) btn.disabled = true;
         if (!(await AccountDeletion.keep())) { if (btn) btn.disabled = false; return; }
         Toast.success('Your account has been restored.');
-        this._showActive();
+        // D-843 F2 (John 12-11 chose this over the console home page): end here. Keeping your account must not land
+        // you back on the deletion menu — and must not hop into the console either (rule 3b; the surface Amazon flagged).
+        this._done('Your account has been restored.');
     },
 
     async signOut() {
