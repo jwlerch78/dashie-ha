@@ -47,9 +47,14 @@
 </head>
 <body>
   <!-- HA content area (URL set by Kotlin via evaluateJavascript) -->
-  <iframe id="ha-content" allowfullscreen allow="fullscreen; autoplay; encrypted-media"></iframe>
+  <!-- D-720: microphone/camera so HA call and camera cards work (John 11-30: "HA surfaces only"). -->
+  <iframe id="ha-content" allowfullscreen allow="fullscreen; autoplay; encrypted-media; microphone; camera"></iframe>
 
   <!-- Custom URL content area (hidden by default, shown when useCustomUrl is enabled) -->
+  <!-- 🔴 D-728: NO microphone/camera here, DELIBERATELY - do not "tidy" this allow to match #ha-content.
+       This frame loads a user-typed URL, and onPermissionRequest (DashieWebChromeClient) grants every
+       request unconditionally, so this missing allow is the ONLY thing keeping an arbitrary page off the
+       camera and mic of a wall display. John 11-30: "leave custom URLs refused". -->
   <iframe id="custom-content" style="display:none" allowfullscreen allow="fullscreen; autoplay; encrypted-media"></iframe>
 
   <!-- Headless services (timers, voice, AI) — JS runs, no visual rendering -->
