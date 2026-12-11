@@ -49,6 +49,21 @@
         // OAuth callback handler. Google redirects here with ?code=...&state=...
         // Apple (D-448) comes back as ?apple_return=ok|cancelled|error from apple-web-callback.
         // Exchange / poll, set the JWT, redirect back to console root.
+        // After a SUCCESSFUL sign-in, go straight to a stashed same-origin return path when there is one, instead of
+        // the console root. Same key + same open-redirect guard as App._honorPostLoginNext (app.js), which still covers
+        // every other arrival. Why here too (D-837(a), 2026-12-11): the deletion-only page (delete/) must not route the
+        // user THROUGH the console root — even a one-replace() hop downloads the whole console script set, plan and
+        // credits modules included, and that page's rule is that their code is absent, not merely undrawn.
+        // A cancelled sign-in keeps going to '../' exactly as before (the stash is left for the console to honor).
+        function afterSignIn() {
+            let next = null;
+            try { next = sessionStorage.getItem('dashie-post-login-next'); } catch (_) {}
+            if (typeof next === 'string' && next.startsWith('/') && !next.startsWith('//')) {
+                try { sessionStorage.removeItem('dashie-post-login-next'); } catch (_) {}
+                return next;
+            }
+            return '../';
+        }
         (async function() {
             try {
                 const params = new URLSearchParams(window.location.search);
@@ -67,7 +82,7 @@
                                 name: r.user.name || '', email: r.user.email, picture: r.user.picture || '',
                             }));
                         } catch (_) {}
-                        window.location.href = '../';
+                        window.location.href = afterSignIn();
                         return;
                     }
                     if (r.status === 'cancelled') { window.location.href = '../'; return; }
@@ -80,8 +95,8 @@
 
                 await DashieAuth._handleOAuthCallback(params);
 
-                // Redirect to console root (one level up from /login/)
-                window.location.href = '../';
+                // Redirect to the stashed return path, else the console root (one level up from /login/)
+                window.location.href = afterSignIn();
             } catch (e) {
                 console.error('Sign-in failed:', e);
                 document.getElementById('error').style.display = 'block';

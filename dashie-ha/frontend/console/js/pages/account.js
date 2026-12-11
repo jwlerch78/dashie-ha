@@ -227,67 +227,26 @@ const AccountPage = {
      * on a shared session.
      */
     async handleDeleteAccount(mode) {
-        const email = DashieAuth.user?.email || '';
-        if (!email) {
-            Toast.error('Not signed in — please reload and try again.');
-            return;
-        }
         // Two explicit choices, one op (D11, 2026-10-23). An unknown mode does NOTHING: a missing argument must never
         // fall through to either deletion. "now" is decided server-side (delete_account + immediate), not chained here.
-        if (mode === 'now') return this._deleteNow(email);
+        // The flow itself (confirms, ops, Apple note) is AccountDeletion's — shared with the banner and delete/.
+        if (mode === 'now') return this._deleteNow();
         if (mode !== 'schedule') {
             console.warn(`DROP: DELETE_ACCOUNT unknown mode '${mode}' ignored`);
             return;
         }
-
-        const confirmed = await ConfirmModal.confirm({
-            title: 'Schedule account deletion?',
-            message: [
-                'Your account is kept for a grace period, then permanently deleted. We\'ll show you',
-                'the exact date and email it to you.',
-                '',
-                'Until then your data stays intact. Sign in and choose “Keep account” to cancel.',
-                '',
-                'When the date arrives this removes everything — calendars, photos, chores,',
-                'rewards, family members, OAuth tokens, voice profiles, and devices.',
-            ].join('\n'),
-            confirmLabel: 'Schedule deletion',
-            cancelLabel: 'Keep My Account',
-            danger: true,
-            requireTypedConfirmation: email,
-            typedConfirmationLabel: `Type ${email} to confirm`,
-        });
-        if (!confirmed) return;
-
-        const btn = document.getElementById('delete-account-btn');
-        const restore = () => { if (btn) { btn.disabled = false; btn.textContent = 'Schedule deletion'; } };
-        if (btn) { btn.disabled = true; btn.textContent = 'Scheduling…'; }
-
-        try {
-            const result = await DashieAuth.dbRequest('delete_account', {});
-            if (result?.scheduled !== true) {
-                throw new Error(result?.error || 'Could not schedule deletion');
-            }
-            // Per the model: schedule, then sign the user out. The pending state +
-            // Keep/Delete-now live in the global banner shown on next sign-in.
-            await this._showAppleNoteIfAny(result);
-            const when = result.deletion_scheduled_at
-                ? new Date(result.deletion_scheduled_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
-                : null;
-            Toast.info(when
-                ? `Your account will be deleted on ${when}. Signing you out — sign back in before then to keep it or delete now.`
-                : 'Account scheduled for deletion. Signing you out — sign back in before the deadline to keep it or delete now.');
-            setTimeout(() => {
-                try { localStorage.clear(); } catch (_) {}
-                try { sessionStorage.clear(); } catch (_) {}
-                try { DashieAuth.signOut?.(); } catch (_) {}
-                window.location.replace(window.location.origin + window.location.pathname);
-            }, 1800);
-        } catch (err) {
-            console.error('[AccountPage] handleDeleteAccount failed:', err);
-            restore();
-            Toast.error(`Couldn't schedule deletion: ${String(err?.message || err)}`);
-        }
+        const result = await AccountDeletion.schedule({ button: document.getElementById('delete-account-btn') });
+        if (!result) return;
+        // Per the model: schedule, then sign the user out. The pending state +
+        // Keep/Delete-now live in the global banner shown on next sign-in.
+        const when = AccountDeletion.formatDate(result.deletion_scheduled_at);
+        Toast.info(when
+            ? `Your account will be deleted on ${when}. Signing you out — sign back in before then to keep it or delete now.`
+            : 'Account scheduled for deletion. Signing you out — sign back in before the deadline to keep it or delete now.');
+        setTimeout(() => {
+            AccountDeletion.signOutLocal();
+            window.location.replace(window.location.origin + window.location.pathname);
+        }, 1800);
     },
 
     /**
@@ -295,54 +254,16 @@ const AccountPage = {
      * `immediate: true`. The server runs the schedule step first (that is where Sign in with Apple is revoked), then
      * the hard delete. If the hard delete does not finish, the server leaves the account SCHEDULED and says so.
      */
-    async _deleteNow(email) {
-        const confirmed = await ConfirmModal.confirm({
-            title: 'Delete account now?',
-            message: [
-                'This permanently deletes your account and ALL its data right now — calendars, photos, chores,',
-                'rewards, family members, OAuth tokens, voice profiles, and devices.',
-                '',
-                'This cannot be undone.',
-            ].join('\n'),
-            confirmLabel: 'Delete now',
-            cancelLabel: 'Keep My Account',
-            danger: true,
-            requireTypedConfirmation: email,
-            typedConfirmationLabel: `Type ${email} to confirm`,
-        });
-        if (!confirmed) return;
-
-        const btn = document.getElementById('delete-account-now-btn');
-        if (btn) { btn.disabled = true; btn.textContent = 'Deleting…'; }
-        try {
-            const r = await DashieAuth.dbRequest('delete_account', { immediate: true });
-            if (r?.deleted === true) { await this._showAppleNoteIfAny(r); App._onAccountDeleted(); return; }
-            if (r?.scheduled === true && r?.deletion_scheduled_at) {
-                await this._showAppleNoteIfAny(r);
-                const when = new Date(r.deletion_scheduled_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
-                Toast.error(`Couldn't finish deleting right away. Your account is scheduled for deletion on ${when}. Signing you out.`);
-                setTimeout(() => {
-                    try { localStorage.clear(); } catch (_) {}
-                    try { sessionStorage.clear(); } catch (_) {}
-                    try { DashieAuth.signOut?.(); } catch (_) {}
-                    window.location.replace(window.location.origin + window.location.pathname);
-                }, 2500);
-                return;
-            }
-            throw new Error(r?.error || 'Deletion did not complete');
-        } catch (err) {
-            console.error('[AccountPage] _deleteNow failed:', err);
-            if (btn) { btn.disabled = false; btn.textContent = 'Delete now'; }
-            Toast.error(`Couldn't delete your account: ${String(err?.message || err)}`);
-        }
-    },
-
-    /** An Apple account deleted from the web is NOT revoked at Apple (appleDeletionGate, account-apple-revoke.ts): the
-     *  deletion proceeds and the user must be told the one manual step, or they reasonably think they are done. */
-    async _showAppleNoteIfAny(reply) {
-        const note = typeof ConsoleAppleSignIn !== 'undefined' ? ConsoleAppleSignIn.notRevokedNote(reply) : '';
-        if (!note) return;
-        await ConfirmModal.confirm({ title: 'One more step for your Apple ID', message: note, confirmLabel: 'OK', hideCancel: true });
+    async _deleteNow() {
+        const r = await AccountDeletion.deleteNow({ pending: false, button: document.getElementById('delete-account-now-btn') });
+        if (!r) return;
+        if (r.outcome === 'deleted') { App._onAccountDeleted(); return; }
+        const when = AccountDeletion.formatDate(r.deletionScheduledAt);
+        Toast.error(`Couldn't finish deleting right away. Your account is scheduled for deletion on ${when}. Signing you out.`);
+        setTimeout(() => {
+            AccountDeletion.signOutLocal();
+            window.location.replace(window.location.origin + window.location.pathname);
+        }, 2500);
     },
 
     /** Set by App when the visitor arrived on `?open=delete-account`: scroll to and highlight the Danger Zone, once.

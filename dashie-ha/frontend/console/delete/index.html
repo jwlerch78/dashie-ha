@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Every relative URL on this page (js/, css/, assets/, and the add-on's api/runtime probe) resolves against
+         the console root, exactly as it does for the console itself. -->
+    <base href="../">
+    <title>Delete account</title>
+    <link rel="icon" type="image/png" href="assets/dashie-icon.png">
+    <link rel="stylesheet" href="css/console.css">
+    <link rel="stylesheet" href="css/components.css">
+    <link rel="stylesheet" href="css/responsive.css">
+</head>
+<body>
+    <!--
+    🔴 DELETION-ONLY PAGE (D-837(a), 2026-12-11). An app opens this for "Delete account" — first Dashie Kids, whose
+    store listings forbid any purchase surface reachable from the app.
+
+    Subscribe / Manage Subscription / credits are not hidden on this page; their code is absent.
+
+    That is the whole design, and it is why this is a separate page and NOT a route inside the console app. Store
+    reviewers judge the ARTIFACT, not the UI (D-516): "the button is hidden on that route" is true of the UI and false
+    of what the browser downloaded. So this page loads ONLY the scripts below, and it links to no other console page.
+    Do not "simplify" it into an SPA route or add app.js, the sidebar, the top bar, or any plan/subscription/credits
+    module. The deploy gate (dashieapp_staging scripts/check-console-delete-page.mjs) refuses that. If you need a
+    shared helper here, put it in its own file and check it loads nothing from that list.
+    -->
+    <div id="content" class="content"></div>
+
+    <script src="vendor/supabase-js-2.111.0.min.js"></script>
+    <script src="js/lib/brand.js?v=20260727a"></script>
+    <script src="js/lib/console-auth.js?v=20260730b"></script>
+    <script src="js/lib/console-apple-signin.js?v=20261023a"></script>
+    <script src="js/components/confirm-modal.js?v=20260925a"></script>
+    <script src="js/components/toast.js?v=20260725b"></script>
+    <script src="js/lib/account-deletion.js?v=20261211a"></script>
+    <script src="js/delete-page.js?v=20261211a"></script>
+</body>
+</html>

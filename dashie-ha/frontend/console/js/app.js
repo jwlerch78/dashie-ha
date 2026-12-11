@@ -208,18 +208,14 @@ const App = {
 
     /** "Keep account" — cancel the pending deletion. */
     async keepAccount() {
-        try {
-            await DashieAuth.dbRequest('cancel_account_deletion', {});
-            this._deletionScheduledAt = null;
-            this._renderGlobalBanner();
-            this._syncDeletionPoll();
-            if (typeof Toast !== 'undefined') Toast.success('Your account has been restored.');
-            if (this._currentPage === 'account' && typeof AccountPage !== 'undefined' && AccountPage._data) {
-                AccountPage._data.deletion_scheduled_at = null;
-                this.renderPage();
-            }
-        } catch (e) {
-            if (typeof Toast !== 'undefined') Toast.error('Could not restore account: ' + (e?.message || e));
+        if (!(await AccountDeletion.keep())) return;
+        this._deletionScheduledAt = null;
+        this._renderGlobalBanner();
+        this._syncDeletionPoll();
+        if (typeof Toast !== 'undefined') Toast.success('Your account has been restored.');
+        if (this._currentPage === 'account' && typeof AccountPage !== 'undefined' && AccountPage._data) {
+            AccountPage._data.deletion_scheduled_at = null;
+            this.renderPage();
         }
     },
 
@@ -241,27 +237,10 @@ const App = {
 
     /** "Delete now" — hard-delete immediately (skips the remaining grace). */
     async deleteNow() {
-        // Typed-email confirm, as on the Account page (D11, 2026-10-23): this is the IRREVERSIBLE step, and the likeliest
-        // wrong-target failure is being signed in as the wrong Google account (sign-in uses prompt: select_account).
-        const email = DashieAuth.user?.email || '';
-        if (!email) { if (typeof Toast !== 'undefined') Toast.error('Not signed in — please reload and try again.'); return; }
-        const ok = await ConfirmModal.confirm({
-            title: 'Delete account now?',
-            message: 'This permanently deletes your account and ALL data right now — calendars, photos, family, devices, everything. This cannot be undone.',
-            confirmLabel: 'Delete now',
-            cancelLabel: 'Cancel',
-            danger: true,
-            requireTypedConfirmation: email,
-            typedConfirmationLabel: `Type ${email} to confirm`,
-        });
-        if (!ok) return;
-        try {
-            const r = await DashieAuth.dbRequest('delete_account_now', {});
-            if (r?.deleted !== true) throw new Error(r?.error || 'Deletion did not complete');
-            this._onAccountDeleted();
-        } catch (e) {
-            if (typeof Toast !== 'undefined') Toast.error('Delete failed: ' + (e?.message || e));
-        }
+        // The banner only shows for a SCHEDULED account ⇒ delete_account_now (pending only). Typed-email confirm, as
+        // on the Account page (D11): the likeliest wrong-target failure is the wrong Google account. Flow: AccountDeletion.
+        const r = await AccountDeletion.deleteNow({ pending: true });
+        if (r?.outcome === 'deleted') this._onAccountDeleted();
     },
 
     /** Tear down the session + redirect to login after the account is gone. */
