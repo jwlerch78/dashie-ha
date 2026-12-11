@@ -73,8 +73,12 @@ const Sidebar = {
         const lowBalance = bal !== null && bal < 1.00;
         // Beta visibility — see js/lib/feature-gate.js. HA-only items are
         // hidden when the console is served from the public website; the
-        // credits widget is dev-only; locations is hidden everywhere until
-        // the feature is ready.
+        // credits widget is dev-only; locations is DEV-ONLY (absent in production)
+        // until its page is wired — it still renders placeholder data, see
+        // feature-gate.js FEATURE_RULES.
+        // NOTE: this comment previously said locations was "hidden everywhere until the
+        // feature is ready" while the rule was 'alpha-only', i.e. visible to the alpha
+        // cohort. It is accurate as written now.
         // Gate on the PAGE, not the feature: the widget is a deep link to
         // 'credits', so it must not render when that page is unreachable — which
         // is the case in local mode, where there is no account to hold a balance.

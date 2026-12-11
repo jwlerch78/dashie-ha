@@ -585,9 +585,34 @@ const FeatureGate = {
         // console can't reach a http:// LAN engine), so it's add-on only.
         localEngines: 'addon',
 
-        // Locations / GPS — STAYS alpha (dev/innermost only), mirroring the
-        // feature_access catalog (rollout='alpha').
-        locations:  'alpha-only',
+        // Locations — 'dev', NOT 'alpha-only', because THIS PAGE IS STILL A MOCK.
+        // js/pages/locations.js renders hardcoded demo data: three placeholder
+        // addresses and four toggles bound to in-memory literals. It was never wired
+        // to the backend.
+        //
+        // Why the rule MOVED instead of the gate simply coming off: the Locations
+        // FEATURE is going live, and 'alpha-only' still showed the mock to the alpha
+        // cohort, which includes people outside the dev team. Ungating it to match the
+        // feature's new status would have shown placeholder addresses to everyone. So
+        // the gate change and the wiring must land in ONE commit; ungating first is the
+        // only order that ships the placeholder data to real households.
+        //
+        // 'dev' is the rule documented at the top of this file for exactly this state —
+        // "features still under active development that we don't want loose in prod".
+        // isDevEnv() keys on the development project ref, so the page stays reachable
+        // in development to be built, and is absent in production for everyone.
+        //
+        // The FEATURE is real; only this console view is not. Tracking settings are
+        // native-app settings (keys locations.trackingEnabled / .showRadiusCircles /
+        // .travelTimeEnabled / .trafficModel / .notificationSounds) and saved places
+        // have a real table plus list/create/update/delete ops, with the working editor
+        // in the dashboard's Location widget. So wiring this page means calling ops and
+        // reading keys that already ship — not building a feature. That redundancy is
+        // also why the mock survived: nothing was blocked by it.
+        //
+        // WHEN THIS IS BUILT: wire the page, then change this rule in the SAME commit.
+        // Do not set it to true while locations.js still returns literals.
+        locations:  'dev',
 
         // Chores & rewards — STAY alpha, mirroring the feature_access catalog.
         chores:     'alpha-only',
