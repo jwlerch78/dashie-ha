@@ -11,10 +11,15 @@
      });
      await SettingsSync.connect();      // call after DashieAuth resolves
 
-   Self-echo filter: SettingsSync.getClientId() returns a per-origin
-   stable UUID (localStorage). console-auth.dbRequest injects it as
+   Self-echo filter: SettingsSync.getClientId() returns a UUID for THIS
+   PAGE LOAD (never persisted). console-auth.dbRequest injects it as
    source_client_id on every settings write, so broadcasts originated
    by this tab are filtered out of its own subscription handler.
+
+   D-825: it used to be persisted in localStorage under 'dashie-client-id',
+   the SAME key the dashboard uses on the same origin, so the console and
+   the dashboard (and two tabs of either) shared one id and each dropped
+   the other's writes as its own echo. The old value is no longer read.
 
    Kill switch: set window.__DISABLE_SETTINGS_SYNC = true before
    connect() to disable all realtime refreshes. Useful for emergency
@@ -24,7 +29,6 @@
 window.SettingsSync = (function () {
   'use strict';
 
-  var CLIENT_ID_KEY = 'dashie-client-id';
   var COALESCE_WINDOW_MS = 200;
   var RECONNECT_RATE_LIMIT_MS = 30000;
 
@@ -54,19 +58,10 @@ window.SettingsSync = (function () {
     });
   }
 
+  // One id per page load. Not stored: a page only has to recognise its own
+  // broadcasts, and a stored id is shared by every page on the origin (D-825).
   function getClientId() {
-    if (_clientId) return _clientId;
-    try {
-      _clientId = localStorage.getItem(CLIENT_ID_KEY);
-      if (!_clientId) {
-        _clientId = generateUUID();
-        localStorage.setItem(CLIENT_ID_KEY, _clientId);
-      }
-    } catch (_) {
-      // localStorage unavailable — session-lifetime fallback so the
-      // self-echo filter still works within this page lifetime.
-      _clientId = generateUUID();
-    }
+    if (!_clientId) _clientId = generateUUID();
     return _clientId;
   }
 
