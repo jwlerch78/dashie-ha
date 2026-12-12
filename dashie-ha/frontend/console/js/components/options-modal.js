@@ -5,6 +5,7 @@
 const OptionsModal = {
     _open: false,
     _form: null,
+    _opened: null,       // the form as it opened: _save writes only what differs from it (D-826)
     _saving: false,
     _userSettings: null,
     _allFamilyMembers: null,
@@ -22,6 +23,7 @@ const OptionsModal = {
             participants: Array.isArray(s.chores?.participants) ? [...s.chores.participants] : null,
             upcomingDays: Number.isFinite(s.chores?.upcomingDays) ? s.chores.upcomingDays : 7,
         };
+        this._opened = JSON.parse(JSON.stringify(this._form));
         this._open = true;
         App.renderPage();
     },
@@ -29,8 +31,30 @@ const OptionsModal = {
     close() {
         this._open = false;
         this._form = null;
+        this._opened = null;
         this._onSaved = null;
         App.renderPage();
+    },
+
+    /** Same participants? null means "everyone, including members added later", so it equals only null. */
+    _sameParticipants(a, b) {
+        if (a === null || b === null) return a === b;
+        return a.length === b.length && a.every(id => b.includes(id));
+    },
+
+    /** The nested partial of ONLY what the user changed since open() (D-826). The page renders page-load settings
+     *  (chores.js / rewards.js have no live refresh), so re-sending an untouched field writes a stale value over a
+     *  change made elsewhere since, e.g. rewards turned on from the dashboard. Empty object = nothing changed. */
+    _changes(f, o) {
+        const chores = {};
+        if (f.choresEnabled !== o.choresEnabled) chores.enabled = f.choresEnabled;
+        if (f.anyoneEnabled !== o.anyoneEnabled) chores.anyoneEnabled = f.anyoneEnabled;
+        if (!this._sameParticipants(f.participants, o.participants)) chores.participants = f.participants;
+        if (f.upcomingDays !== o.upcomingDays) chores.upcomingDays = f.upcomingDays;
+        const patch = {};
+        if (Object.keys(chores).length) patch.chores = chores;
+        if (f.rewardsEnabled !== o.rewardsEnabled) patch.rewards = { enabled: f.rewardsEnabled };
+        return patch;
     },
 
     render() {
@@ -162,21 +186,11 @@ const OptionsModal = {
         App.renderPage();
 
         try {
-            // Patch only the keys this modal owns via the canonical
-            // serialized writer — the server merges them over the stored
-            // blob, so nothing else can be clobbered (no refetch needed).
-            const patch = {
-                chores: {
-                    enabled: f.choresEnabled,
-                    anyoneEnabled: f.anyoneEnabled,
-                    participants: f.participants,
-                    upcomingDays: f.upcomingDays,
-                },
-                rewards: {
-                    enabled: f.rewardsEnabled,
-                },
-            };
-            await DashieAuth.patchUserSettings(patch);
+            // Patch only the fields the user CHANGED (D-826). Owning a key is not enough: this modal opens on
+            // page-load values, so sending an untouched one reverted a change another client made since.
+            // The server deep-merges the partial over the stored blob.
+            const patch = this._changes(f, this._opened || {});
+            if (Object.keys(patch).length) await DashieAuth.patchUserSettings(patch);
 
             // Local view of the result for the onSaved callback (pages use
             // it to update their own _userSettings render state).
@@ -189,6 +203,7 @@ const OptionsModal = {
             const cb = this._onSaved;
             this._open = false;
             this._form = null;
+            this._opened = null;
             this._onSaved = null;
 
             if (cb) cb(full);
