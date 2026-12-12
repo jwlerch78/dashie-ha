@@ -18,7 +18,8 @@
    - set_calendar_color_override
    - set_calendar_assignment_type
    - set_calendar_tags
-   - update_family_member  (for assigned_calendars)
+   - toggle_member_calendar (one calendar per change, D-827; falls back to
+     update_family_member on an older server)
    ============================================================ */
 
 const CalendarEditPanel = {
@@ -273,19 +274,14 @@ const CalendarEditPanel = {
         if (!member) return;
         const current = Array.isArray(member.assigned_calendars) ? [...member.assigned_calendars] : [];
         const idx = current.indexOf(prefixedId);
+        const on = idx < 0;
         if (idx >= 0) current.splice(idx, 1);
         else current.push(prefixedId);
         try {
-            const result = await DashieAuth.dbRequest('update_family_member', {
-                member_id: memberId,
-                updates: { assigned_calendars: current },
-            });
-            const updated = result.member || result.data;
-            if (updated) {
-                Object.assign(member, updated);
-            } else {
-                member.assigned_calendars = current;
-            }
+            // D-827: send only this one change. The stored list may hold assignments made elsewhere since this
+            // page loaded; writing `current` whole would undo them.
+            const stored = await CalendarListWrites.toggleMember(memberId, prefixedId, on, () => current);
+            member.assigned_calendars = stored || current;
         } catch (e) {
             Toast.error(`Failed to update assignment: ${e.message}`);
         }

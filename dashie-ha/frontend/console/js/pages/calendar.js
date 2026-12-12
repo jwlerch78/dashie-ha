@@ -10,8 +10,9 @@
                                        and active flag
 
    Writes:
-   - database-operations.save_calendar_config → toggle active calendars
-                                                 (debounced 500ms)
+   - database-operations.toggle_active_calendar / toggle_hidden_calendar
+                                     → ONE id per change (debounced 500ms), via
+                                       CalendarListWrites. Never the whole set (D-827).
    - jwt-auth.remove_account         → unlink an account
 
    Add Account is a placeholder in 1A — full OAuth flows land in 1C.
@@ -33,6 +34,10 @@ const CalendarPage = {
     _saving: false,
     _saveTimer: null,               // active_calendar_ids save debounce
     _hideSaveTimer: null,           // hidden_calendar_ids save debounce
+    // D-827: what this page CHANGED, id -> on, sent one id at a time (CalendarListWrites). Never the whole set:
+    // the dashboard or another tab may hold a different copy, and a whole-set save undid their toggles.
+    _pendingActive: new Map(),
+    _pendingHidden: new Map(),
     _removingKey: null,             // `${provider}-${account_type}` while remove in flight
     _syncRegistered: false,         // one-shot guard so we only wire SettingsSync once
 
@@ -540,9 +545,7 @@ const CalendarPage = {
         if (!this._activeIds) this._activeIds = new Set();
         if (this._activeIds.has(prefixedId)) return;  // already there
         this._activeIds.add(prefixedId);
-        await DashieAuth.dbRequest('save_calendar_config', {
-            active_calendar_ids: [...this._activeIds],
-        });
+        await CalendarListWrites.toggle('active', prefixedId, true, () => [...this._activeIds]);
     },
 
     // ── Operations: Remove account ──────────────────────────
@@ -596,7 +599,10 @@ const CalendarPage = {
             this._accounts = this._accounts.filter(a => !(a.provider === provider && a.account_type === accountType));
             this._calendars = this._calendars.filter(c => !(c.provider === provider && c.account_type === accountType));
             for (const id of [...this._activeIds]) {
-                if (!this._calendars.some(c => c.prefixed_id === id)) this._activeIds.delete(id);
+                if (!this._calendars.some(c => c.prefixed_id === id)) {
+                    this._activeIds.delete(id);
+                    this._pendingActive.set(id, false);
+                }
             }
             // Persist the trimmed active set so the dashboard doesn't re-render stale entries
             this._scheduleSave(/*immediate=*/true);
@@ -613,12 +619,15 @@ const CalendarPage = {
     toggleCalendar(prefixedId) {
         if (this._activeIds.has(prefixedId)) {
             this._activeIds.delete(prefixedId);
+            this._pendingActive.set(prefixedId, false);
         } else {
             this._activeIds.add(prefixedId);
+            this._pendingActive.set(prefixedId, true);
             // Activating implicitly un-hides — keeps active/hidden mutually
             // exclusive without surprising the user with a separate prompt.
             if (this._hiddenIds.has(prefixedId)) {
                 this._hiddenIds.delete(prefixedId);
+                this._pendingHidden.set(prefixedId, false);
                 this._scheduleHiddenSave();
             }
         }
@@ -638,8 +647,10 @@ const CalendarPage = {
         }
         if (this._hiddenIds.has(prefixedId)) {
             this._hiddenIds.delete(prefixedId);
+            this._pendingHidden.set(prefixedId, false);
         } else {
             this._hiddenIds.add(prefixedId);
+            this._pendingHidden.set(prefixedId, true);
         }
         this._scheduleHiddenSave();
         App.renderPage();
@@ -694,10 +705,12 @@ const CalendarPage = {
 
     async _commitHiddenSave() {
         this._hideSaveTimer = null;
+        const changes = [...this._pendingHidden];
+        this._pendingHidden.clear();
         try {
-            await DashieAuth.dbRequest('save_hidden_calendars', {
-                hidden_calendar_ids: [...this._hiddenIds],
-            });
+            for (const [id, on] of changes) {
+                await CalendarListWrites.toggle('hidden', id, on, () => [...this._hiddenIds]);
+            }
         } catch (e) {
             console.error('[CalendarPage] Save hidden calendars failed:', e);
             Toast.error(`Failed to save hide state: ${e.message}`);
@@ -717,10 +730,12 @@ const CalendarPage = {
         this._saveTimer = null;
         this._saving = true;
         App.renderPage();
+        const changes = [...this._pendingActive];
+        this._pendingActive.clear();
         try {
-            await DashieAuth.dbRequest('save_calendar_config', {
-                active_calendar_ids: [...this._activeIds],
-            });
+            for (const [id, on] of changes) {
+                await CalendarListWrites.toggle('active', id, on, () => [...this._activeIds]);
+            }
         } catch (e) {
             console.error('[CalendarPage] Save active calendars failed:', e);
             Toast.error(`Failed to save calendar selection: ${e.message}`);
