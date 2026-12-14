@@ -193,21 +193,15 @@ const DevicesPage = {
             </span>`;
     },
 
-    /** Top-bar action buttons — Preview Dashie + (in Status) Screenshot / Camera sub-toggles.
-     *  The Status/Settings switcher moved next to the "N active" subtitle (_viewSwitcherHtml). */
+    /** Top-bar action buttons — (in Status) Screenshot / Camera sub-toggles.
+     *  The Status/Settings switcher moved next to the "N active" subtitle (_viewSwitcherHtml).
+     *  The "Preview in Browser" button was removed 2026-12-14: in the web console the
+     *  `Dashboard | Console` app bar now links to the dashboard, and in the add-on it
+     *  never rendered (`/api/runtime` always answers addon:true, and '/' there is HA). */
     topBarActions() {
         // Only show on the list view, not the detail view.
         if (this._detailDeviceId) return '';
         const on = this._techView;
-        // Preview opens the browser dashboard at the origin root. Only valid in
-        // web mode — in add-on mode the console is served from HA Ingress, where
-        // '/' is Home Assistant, not the Dashie dashboard.
-        const previewBtn = (typeof DashieAuth !== 'undefined' && DashieAuth.isAddonMode)
-            ? ''
-            : `<button class="btn btn-secondary" onclick="DevicesPage.openPreview()"
-                       title="Open the ${BRAND.productName} dashboard in a new browser tab">
-                   Preview ${BRAND.productName} in Browser ↗
-               </button>`;
         // Screenshot / Camera sub-toggles are only useful in Status view (Settings
         // doesn't render those panels at all). Hide them in Settings to keep the header tidy.
         const subToggles = on ? `
@@ -221,16 +215,7 @@ const DevicesPage = {
                     title="Show or hide the camera feed panel on each device card">
                 ${this._showCameras ? '✓ ' : ''}Cameras
             </button>` : '';
-        return `
-            ${previewBtn}
-            ${subToggles}
-        `;
-    },
-
-    /** Open the browser dashboard (origin root) in a new tab. Same origin as
-     *  the hub, so the shared dashie-supabase-jwt means no re-login. */
-    openPreview() {
-        window.open('/', '_blank', 'noopener');
+        return subToggles;
     },
 
     /**
