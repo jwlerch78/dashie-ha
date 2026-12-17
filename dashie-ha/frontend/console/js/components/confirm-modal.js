@@ -16,6 +16,9 @@
    The modal renders into <body> (independent of App.renderPage so it
    works from any page) and resolves the Promise on user choice. Esc
    key and backdrop click both resolve to false.
+
+   ConfirmModal.choose() (D-866) is the three-way "unsaved changes" prompt —
+   Keep editing / Discard / Save changes — resolving 'keep' | 'discard' | 'save'.
    ============================================================ */
 
 const ConfirmModal = {
@@ -51,6 +54,41 @@ const ConfirmModal = {
         return new Promise(resolve => {
             this._resolve = resolve;
             this._render(opts);
+        });
+    },
+
+    /**
+     * Three-way "unsaved changes" prompt (D-866, John 2026-12-17). Resolves 'save', 'discard' or 'keep'.
+     *
+     * Wording matches the dashboard's own dialog (settings-modal-renderer.js, the family form's back navigation):
+     * "Unsaved Changes" / "You have unsaved changes. What would you like to do?" / Keep Editing · Save Changes · Discard.
+     *
+     * 🔴 ANYTHING BUT AN EXPLICIT Save OR Discard RESOLVES 'keep' — Esc, a click on this prompt's own backdrop, Enter
+     * on a focused Keep button, and a RE-ENTRANT open (confirm()/prompt() opening over this one resolve the previous
+     * dialog with false/null, which lands here as 'keep'). A safety prompt whose stray click discards is the bug it
+     * exists to fix, one level down. Done by mapping in this resolver, so confirm() and prompt() are untouched and
+     * their callers behave byte-identically (gate: scripts/check-unsaved-prompt.test.ts, golden over every call-site
+     * shape against the pre-D-866 file).
+     *
+     * @param {Object} [opts]
+     * @param {string} [opts.title='Unsaved changes']
+     * @param {string} [opts.message]
+     * @param {string} [opts.saveLabel='Save changes']
+     * @param {string} [opts.discardLabel='Discard']
+     * @param {string} [opts.keepLabel='Keep editing']
+     * @returns {Promise<'save'|'discard'|'keep'>}
+     */
+    choose(opts = {}) {
+        if (this._resolve) { this._resolve(false); this._cleanup(); }   // the same re-entrancy rule as confirm()
+        return new Promise(resolve => {
+            this._resolve = (v) => resolve(v === true ? 'save' : v === 'discard' ? 'discard' : 'keep');
+            this._render({
+                title: opts.title || 'Unsaved changes',
+                message: opts.message || 'You have unsaved changes. What would you like to do?',
+                confirmLabel: opts.saveLabel || 'Save changes',
+                cancelLabel: opts.keepLabel || 'Keep editing',
+                extraAction: { label: opts.discardLabel || 'Discard', value: 'discard' },
+            });
         });
     },
 
@@ -100,6 +138,7 @@ const ConfirmModal = {
         typedConfirmationLabel = null,
         hideCancel = false,   // single-button informational dialog (e.g. a result notice)
         textInput = null,     // {label, value, placeholder, required} — prompt() mode
+        extraAction = null,   // {label, value} — a third button, leftmost (choose() only). Absent ⇒ markup unchanged.
     }) {
         const confirmClass = danger ? 'btn btn-danger' : 'btn btn-primary';
         const hasTypedGate = !!requireTypedConfirmation;
@@ -137,7 +176,7 @@ const ConfirmModal = {
                 <div style="color: var(--text-secondary); font-size: 14px; line-height: 1.5; margin-bottom: 20px; white-space: ${messageHtml != null ? 'normal' : 'pre-line'};">${messageHtml != null ? messageHtml : this._escape(message)}</div>
                 ${typedSection}${promptSection}
                 <div style="display: flex; gap: 8px; justify-content: flex-end;">
-                    ${hideCancel ? '' : `<button class="btn btn-ghost" data-confirm-action="cancel">${this._escape(cancelLabel)}</button>`}
+                    ${extraAction ? `<button class="btn btn-ghost" data-confirm-action="extra" style="margin-right: auto;">${this._escape(extraAction.label)}</button>` : ''}${hideCancel ? '' : `<button class="btn btn-ghost" data-confirm-action="cancel">${this._escape(cancelLabel)}</button>`}
                     <button class="${confirmClass}" data-confirm-action="confirm" ${(hasTypedGate || (isPrompt && textInput.required && !String(textInput.value || '').trim())) ? 'disabled' : ''}>${this._escape(confirmLabel)}</button>
                 </div>
             </div>
@@ -149,6 +188,7 @@ const ConfirmModal = {
         const cancelBtn = root.querySelector('[data-confirm-action="cancel"]');
         const confirmBtn = root.querySelector('[data-confirm-action="confirm"]');
         cancelBtn?.addEventListener('click', () => this._answer(isPrompt ? null : false));
+        if (extraAction) root.querySelector('[data-confirm-action="extra"]')?.addEventListener('click', () => this._answer(extraAction.value));
         const promptValue = () => (root.querySelector('#' + promptId)?.value || '').trim();
         const promptOk = () => !isPrompt || !textInput.required || !!promptValue();
         confirmBtn.addEventListener('click', () => {

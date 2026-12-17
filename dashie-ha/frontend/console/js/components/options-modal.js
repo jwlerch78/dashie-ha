@@ -36,6 +36,28 @@ const OptionsModal = {
         App.renderPage();
     },
 
+    /** Anything to lose? D-826's own diff, NOT a JSON compare: the same people selected in another order, or a toggle
+     *  flipped and flipped back, is no change and must not prompt (D-866). ⚠️ null ("everyone, incl. members added
+     *  later") vs every current member listed IS a change here, deliberately — _sameParticipants says so, and it is
+     *  one: the stored meaning differs for the next member added. */
+    _isDirty() {
+        return !!(this._form && this._opened) && Object.keys(this._changes(this._form, this._opened)).length > 0;
+    },
+
+    /** The ✕ and the backdrop (D-866, John 2026-12-17). Unchanged ⇒ close as before. Changed ⇒ ask: Keep editing /
+     *  Discard / Save changes. CANCEL does NOT come here — it is the explicit discard, and asking "discard?" after
+     *  "Cancel" is noise (John's ruling (a)). */
+    async _requestClose() {
+        if (this._saving) return;
+        if (!this._isDirty()) return this.close();
+        const form = this._form;
+        const choice = await ConfirmModal.choose();
+        if (this._form !== form) return;           // closed or reopened while the prompt was up
+        if (choice === 'save') return this._save();
+        if (choice === 'discard') return this.close();
+        // 'keep' — leave the modal exactly as it is
+    },
+
     /** Same participants? null means "everyone, including members added later", so it equals only null. */
     _sameParticipants(a, b) {
         if (a === null || b === null) return a === b;
@@ -85,7 +107,7 @@ const OptionsModal = {
                 <div class="modal" onclick="event.stopPropagation()">
                     <div class="modal-header">
                         <span class="modal-title">Chores &amp; Rewards Options</span>
-                        <button class="modal-close" onclick="OptionsModal.close()">✕</button>
+                        <button class="modal-close" onclick="OptionsModal._requestClose()">✕</button>
                     </div>
                     <div class="modal-body">
                         <div class="chore-field">
@@ -150,7 +172,7 @@ const OptionsModal = {
         `;
     },
 
-    _onBackdrop(event) { if (event.target === event.currentTarget) this.close(); },
+    _onBackdrop(event) { if (event.target === event.currentTarget) this._requestClose(); },
 
     _toggleParticipant(id) {
         if (this._form.participants === null) {

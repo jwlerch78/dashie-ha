@@ -369,6 +369,13 @@ node "$ADDON_ROOT/scripts/check-prompt-golden.mjs"
 echo "==> Checking the AI Prompt & Tools handlers actually run (not just render)"
 node "$ADDON_ROOT/scripts/check-freeform-ui.mjs"
 
+# D-866 (John 2026-12-17): the unsaved-changes prompt on the Options modal + freeform editor, AND the proof that the
+# ~30 existing ConfirmModal callers are unchanged — a golden over every call-site opts shape against the pre-D-866
+# confirm-modal.js (needs git for `git show`). A new call-site shape reds it until it is pinned.
+# ⚠️ Needs network on a cold Deno cache (deno_dom from deno.land/x, pinned v0.1.45): unreachable = could not run, not a code red.
+echo "==> Checking the unsaved-changes prompt and that ConfirmModal's existing callers are unchanged (D-866)"
+deno test --quiet --allow-read --allow-run=git "$ADDON_ROOT/scripts/check-unsaved-prompt.test.ts"
+
 # The RUNTIME half of Freeform: the add-on assembles the household's prompt and the
 # core substitutes it on pass 1 ONLY, so cards keep working. Leg 3b is the load-bearing
 # one — it asserts the prompt the add-on SENDS is byte-identical to the Raw view the

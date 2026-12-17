@@ -18,21 +18,37 @@
 
 const VoiceAiFreeform = {
 
-    /** null when closed; otherwise { prompt, view, rendered, error, busy, dirty } */
+    /** null when closed; otherwise { prompt, initial, view, rendered, error, busy, dirty } */
     _open: null,
 
     open() {
         const d = VoiceAiPage._defaults;
         const prompt = String(d['ai.freeformPrompt'] || '')
             || window.FreeformPrompt.seed(d['ai.houseRules']);
-        this._open = { prompt, view: 'edit', rendered: null, error: null, busy: false, dirty: false };
+        this._open = { prompt, initial: prompt, view: 'edit', rendered: null, error: null, busy: false, dirty: false };
         App.renderPage();
     },
 
     close() { this._open = null; App.renderPage(); },
 
     _maybeCloseBackdrop(event) {
-        if (event.target === event.currentTarget) this.close();
+        if (event.target === event.currentTarget) this._requestClose();
+    },
+
+    /** Anything to lose? The TEXT vs the text at open — not `dirty`, which latches on the first keystroke and stays
+     *  true if the user types it back. Only the prompt can be unsaved here: personality mode and the tool switches
+     *  save the moment they change (D-866). */
+    _isDirty() { return !!this._open && this._open.prompt !== this._open.initial; },
+
+    /** The ✕ and the backdrop — this editor has no Cancel (D-866, John 2026-12-17). Unchanged ⇒ close as before.
+     *  Changed ⇒ Keep editing / Discard / Save changes; anything but an explicit choice keeps the editor open. */
+    async _requestClose() {
+        if (!this._isDirty()) return this.close();
+        const opened = this._open;
+        const choice = await ConfirmModal.choose();
+        if (this._open !== opened) return;         // closed or reopened while the prompt was up
+        if (choice === 'save') return this.save();
+        if (choice === 'discard') return this.close();
     },
 
     /** No re-render while typing — it would move the caret to the end. */
@@ -173,7 +189,7 @@ const VoiceAiFreeform = {
                         <h2 style="margin: 0; font-size: 17px;">Prompt &amp; Tools</h2>
                         <div style="display: flex; gap: 8px; align-items: center;">
                             <button class="btn btn-primary" onclick="VoiceAiFreeform.save()" ${m.busy ? 'disabled' : ''}>${m.busy ? 'Saving…' : 'Save'}</button>
-                            <button class="btn btn-ghost btn-sm" onclick="VoiceAiFreeform.close()" aria-label="Close">✕</button>
+                            <button class="btn btn-ghost btn-sm" onclick="VoiceAiFreeform._requestClose()" aria-label="Close">✕</button>
                         </div>
                     </div>
 
