@@ -346,3 +346,48 @@ Deno.test('D5 Freeform: the ✕ in the markup is wired to the prompt', () => {
   assert(src.includes('onclick="VoiceAiFreeform._requestClose()" aria-label="Close">✕'), '✕ not wired to _requestClose');
   assert(!/VoiceAiFreeform\.close\(\)/.test(src), 'something in the editor still calls close() directly from markup');
 });
+
+// ── E: cache skew (found 12-18 by the staging pre-cut probe) ─────────────────────────────────────────────────────
+// The three files load under HAND-SET per-file ?v= stamps in index.html (the vendor stamp covers only the delta
+// block). Change a file's bytes without moving its stamp and Cloudflare's edge + the browser cache can pair a NEW
+// options-modal.js with an OLD confirm-modal.js — where ConfirmModal.choose does not exist. E1 makes the stamps move;
+// E2/E3 make the skewed pairing degrade to the old close with a loud DROP instead of a dead ✕.
+const INDEX = 'dashie-ha/frontend/console/index.html';
+// The index as SERVED just before D-866 (origin/main then). NOT GOLDEN_BASE: at 4cb54fb voice-ai-freeform.js had no tag
+// yet, so comparing against it red E1 for 'tag not found' — an instrument red, caught 12-18.
+const PRE_D866 = 'dff11c8';
+const D866_FILES = ['js/components/options-modal.js', 'js/components/confirm-modal.js', 'js/pages/voice-ai-freeform.js'];
+const stampOf = (html: string, f: string) => html.match(new RegExp(`src="${f.replace(/[.]/g, '\\.')}\\?v=([^"]+)"`))?.[1] ?? null;
+
+Deno.test('E1 each D-866 file\'s ?v= stamp has MOVED since the golden base (else caches pair old and new)', async () => {
+  const before = await gitShow(PRE_D866, INDEX);
+  const now = read(INDEX);
+  const rows = D866_FILES.map((f) => ({ f, before: stampOf(before, f), now: stampOf(now, f) }));
+  assert(rows.every((r) => r.before && r.now), `a tag was not found: ${JSON.stringify(rows)}`);
+  const unmoved = rows.filter((r) => r.before === r.now).map((r) => `${r.f}?v=${r.now}`);
+  assertEquals(unmoved, [], 'content changed under an unchanged URL');
+});
+
+async function withWarn<T>(fn: () => Promise<T>) {
+  const warns: string[] = []; const orig = console.warn;
+  console.warn = (...a: unknown[]) => { warns.push(a.join(' ')); };
+  try { return { value: await fn(), warns }; } finally { console.warn = orig; }
+}
+
+Deno.test('E2 Options, SKEWED (stale confirm-modal without choose): a dirty ✕ still closes, and says so loudly', async () => {
+  const stale = new Function('ConfirmModal', 'App', 'DashieAuth', 'Toast', `${read(`${JS}components/options-modal.js`)}\n;return OptionsModal;`)({ confirm() {} }, { renderPage() {} }, {}, {}) as any;
+  stale.open({ rewards: { enabled: true } }, [], () => {});
+  stale._form.rewardsEnabled = false;
+  const { warns } = await withWarn(async () => { await stale._requestClose(); });
+  assertEquals(stale._open, false, 'a dirty ✕ did not close when choose() is missing');
+  assert(warns.some((w) => w.includes('DROP: UNSAVED_PROMPT')), `no DROP warning: ${JSON.stringify(warns)}`);
+});
+
+Deno.test('E3 Freeform, SKEWED: a dirty ✕ still closes, and says so loudly', async () => {
+  const VoiceAiPage = { _defaults: { 'ai.freeformPrompt': 'x' }, saveDefault: () => Promise.resolve(), _escape: (s: string) => s };
+  const FF = new Function('ConfirmModal', 'App', 'VoiceAiPage', 'window', 'DashieAuth', `${read(`${JS}pages/voice-ai-freeform.js`)}\n;return VoiceAiFreeform;`)({ confirm() {} }, { renderPage() {} }, VoiceAiPage, { FreeformPrompt: { seed: () => '' } }, {}) as any;
+  FF.open(); FF.set('changed');
+  const { warns } = await withWarn(async () => { await FF._requestClose(); });
+  assertEquals(FF._open, null, 'a dirty ✕ did not close when choose() is missing');
+  assert(warns.some((w) => w.includes('DROP: UNSAVED_PROMPT')), `no DROP warning: ${JSON.stringify(warns)}`);
+});

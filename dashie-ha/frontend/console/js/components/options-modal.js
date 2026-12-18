@@ -50,6 +50,12 @@ const OptionsModal = {
     async _requestClose() {
         if (this._saving) return;
         if (!this._isDirty()) return this.close();
+        if (typeof ConfirmModal.choose !== 'function') {
+            // Cache skew: a NEW options-modal.js paired with an OLD cached confirm-modal.js (they load under separate
+            // ?v= stamps). Degrade to the pre-D-866 close rather than leave a dead ✕ — and say so.
+            console.warn('DROP: UNSAVED_PROMPT ConfirmModal.choose missing (stale confirm-modal.js cached) — closing without the prompt; unsaved edits discarded');
+            return this.close();
+        }
         const form = this._form;
         const choice = await ConfirmModal.choose();
         if (this._form !== form) return;           // closed or reopened while the prompt was up

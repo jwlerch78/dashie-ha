@@ -44,6 +44,12 @@ const VoiceAiFreeform = {
      *  Changed ⇒ Keep editing / Discard / Save changes; anything but an explicit choice keeps the editor open. */
     async _requestClose() {
         if (!this._isDirty()) return this.close();
+        if (typeof ConfirmModal.choose !== 'function') {
+            // Cache skew: a NEW voice-ai-freeform.js paired with an OLD cached confirm-modal.js (they load under separate
+            // ?v= stamps). Degrade to the pre-D-866 close rather than leave a dead ✕ — and say so.
+            console.warn('DROP: UNSAVED_PROMPT ConfirmModal.choose missing (stale confirm-modal.js cached) — closing without the prompt; unsaved edits discarded');
+            return this.close();
+        }
         const opened = this._open;
         const choice = await ConfirmModal.choose();
         if (this._open !== opened) return;         // closed or reopened while the prompt was up
