@@ -376,6 +376,12 @@ node "$ADDON_ROOT/scripts/check-freeform-ui.mjs"
 echo "==> Checking the unsaved-changes prompt and that ConfirmModal's existing callers are unchanged (D-866)"
 deno test --quiet --allow-read --allow-run=git "$ADDON_ROOT/scripts/check-unsaved-prompt.test.ts"
 
+# D-875: a console script whose bytes changed must have its hand-set ?v= stamp moved, or caches can pair old and new
+# files (D-866 shipped options-modal.js calling a new ConfirmModal.choose() under unchanged URLs). Reads THIS repo
+# only — not dashie-console / dashie-ha-app / staging console/; its own output prints that floor on every run.
+echo "==> Checking every changed console script moved its ?v= stamp (D-875)"
+node "$ADDON_ROOT/scripts/check-console-stamps.mjs"
+
 # The RUNTIME half of Freeform: the add-on assembles the household's prompt and the
 # core substitutes it on pass 1 ONLY, so cards keep working. Leg 3b is the load-bearing
 # one — it asserts the prompt the add-on SENDS is byte-identical to the Raw view the
